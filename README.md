@@ -5,9 +5,9 @@
 Yggdrasil is an encrypted IPv6 network where every computer gets its own permanent address, and nodes route traffic for each other with no central servers. Setting it up by hand means editing a config file, finding peers and running a daemon as root. This app does all of that for you: a single AppImage on Linux, a normal installer on Windows.
 
 <p align="center">
-  <img src="docs/connected.png" width="270" alt="Connected: your address, the VPN interface and live peers">
-  <img src="docs/public-nodes.png" width="270" alt="Public node browser sorted by latency">
-  <img src="docs/settings.png" width="270" alt="Settings for every Yggdrasil option">
+  <img src="docs/images/connected.png" width="270" alt="Connected: your address, the VPN interface and live peers">
+  <img src="docs/images/public-nodes.png" width="270" alt="Public node browser sorted by latency">
+  <img src="docs/images/settings.png" width="270" alt="Settings for every Yggdrasil option">
 </p>
 
 > Unofficial community project. Not affiliated with the Yggdrasil developers.
@@ -116,8 +116,8 @@ The script:
 
 1. downloads the official Yggdrasil `.deb`, checks its SHA-256 and extracts the binary;
 2. takes a snapshot of the public peer list;
-3. runs all the tests (`node --test tests/config-form.test.js`, `python3 -I nm/test_plugin.py`, `cargo test`);
-4. builds `Yggdrasil GUI_0.1.0_amd64.AppImage` (on Windows: `Yggdrasil GUI_0.1.0_x64-setup.exe`).
+3. runs all the tests (`node --test tests/config-form.test.js`, `python3 -I tests/test_plugin.py`, `cargo test`);
+4. builds `dist/Yggdrasil GUI_x.y.z_amd64.AppImage` (on Windows: `dist/Yggdrasil GUI_x.y.z_x64-setup.exe`).
 
 An AppImage only starts on systems with the same glibc as the build machine or a newer one. To share your build, make it on Ubuntu 22.04 or with the GitHub workflow.
 
@@ -128,13 +128,16 @@ src-tauri/src/main.rs   Rust backend: config, peers, starting/stopping the node,
 ui/                     the window: plain HTML, CSS and JavaScript, no build step
   config-form.js        reads and checks the Settings form (shared with the tests)
 nm/                     NetworkManager VPN plugin (Python) and its system files
-tests/                  tests for the Settings form
+tests/                  tests for the Settings form and the VPN plugin (the Rust ones are in main.rs)
+docs/images/            screenshots for this README
 build.sh                download, test, bundle
+dist/                   finished packages (made by build.sh, not in git)
+CHANGELOG.md            what changed in each version
 ```
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run `./build.sh` before you send a change; it runs every test.
+Issues and pull requests are welcome. Please run `./build.sh` before you send a change; it runs every test. Add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased" if users will notice the change.
 
 ## License
 

@@ -50,16 +50,17 @@ echo "    $(wc -l < "$R/peers.txt") peers"
 
 echo "==> Testing"
 node --test --test-reporter=dot tests/config-form.test.js
-[ "$OS" = windows ] || python3 -I nm/test_plugin.py # the NetworkManager plugin is Linux-only
+[ "$OS" = windows ] || python3 -I tests/test_plugin.py # the NetworkManager plugin is Linux-only
 (cd src-tauri && cargo test --release --quiet)
 
+mkdir -p dist
 if [ "$OS" = windows ]; then
   echo "==> Building the Windows installer"
   (cd src-tauri && cargo tauri build) # targets from tauri.windows.conf.json
-  find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -v {} . \;
+  find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -v {} dist/ \;
 else
   echo "==> Building AppImage"
   (cd src-tauri && NO_STRIP=true cargo tauri build --bundles appimage)
-  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -v {} . \;
+  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -v {} dist/ \;
   echo "    Runs only on systems with $(getconf GNU_LIBC_VERSION) or newer. To share it, use the one built by CI (glibc 2.35)."
 fi

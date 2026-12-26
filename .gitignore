@@ -1,12 +1,11 @@
 # build output
 src-tauri/target/
 src-tauri/gen/
-*.AppImage
+/dist/
 # downloaded by build.sh (yggdrasil binary + peer list)
 src-tauri/resources/
 # python/node caches
 __pycache__/
 node_modules/
-/*.exe
 # notes for Claude sessions, local only
 CLAUDE.md

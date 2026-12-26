@@ -18,9 +18,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-22.04 # an older glibc, so the AppImage runs on more distributions
-            file: "*.AppImage"
+            file: "dist/*.AppImage"
           - os: windows-latest
-            file: "*-setup.exe"
+            file: "dist/*-setup.exe"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

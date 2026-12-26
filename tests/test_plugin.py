@@ -1,4 +1,4 @@
-"""Security checks of the NetworkManager plugin (runs as root in real use). Run: python3 -I nm/test_plugin.py"""
+"""Security checks of the NetworkManager plugin (runs as root in real use). Run: python3 -I tests/test_plugin.py"""
 import importlib.machinery
 import importlib.util
 import json
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-loader = importlib.machinery.SourceFileLoader("plugin", os.path.join(HERE, "nm-yggdrasil-service"))
+loader = importlib.machinery.SourceFileLoader("plugin", os.path.join(HERE, "..", "nm", "nm-yggdrasil-service"))
 spec = importlib.util.spec_from_loader("plugin", loader)
 plugin = importlib.util.module_from_spec(spec)
 loader.exec_module(plugin)
