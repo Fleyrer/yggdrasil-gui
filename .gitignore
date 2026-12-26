@@ -8,3 +8,5 @@ src-tauri/resources/
 __pycache__/
 node_modules/
 /*.exe
+# notes for Claude sessions, local only
+CLAUDE.md
