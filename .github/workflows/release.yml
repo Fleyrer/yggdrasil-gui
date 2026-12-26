@@ -1,0 +1,53 @@
+# Builds the Linux AppImage and the Windows installer and attaches both to a release.
+# Runs on every pushed v* tag, or by hand (Actions -> Release -> Run workflow) for an existing release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to attach the files to, e.g. v0.1.0
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04 # an older glibc, so the AppImage runs on more distributions
+            file: "*.AppImage"
+          - os: windows-latest
+            file: "*-setup.exe"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf python3-gi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Test and build
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1 # no FUSE on the build machine
+        run: ./build.sh
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GitHub turns spaces into dots in file names; rename first so --clobber replaces the old file
+          for f in ${{ matrix.file }}; do mv "$f" "${f// /.}"; done
+          gh release upload "${{ inputs.tag || github.ref_name }}" ${{ matrix.file }} --clobber

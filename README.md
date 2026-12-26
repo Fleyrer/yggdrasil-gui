@@ -103,7 +103,7 @@ To remove everything: turn off **Settings → Network interface → Show in syst
 
 ## Build from source
 
-The Windows installer is built by GitHub Actions ([`.github/workflows/windows.yml`](.github/workflows/windows.yml)) for every `v*` tag. On a Windows machine, `./build.sh` from Git Bash does the same (it needs Rust, `cargo-tauri`, Node, `curl` and 7-Zip). On Linux:
+The Windows installer and the Linux AppImage are built by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) for every `v*` tag. On a Windows machine, `./build.sh` from Git Bash does the same (it needs Rust, `cargo-tauri`, Node, `curl` and 7-Zip). On Linux:
 
 Needs `cargo` and `cargo-tauri` (v2), `curl`, `ar`, `node` and `python3`, plus the usual Tauri system libraries (`webkit2gtk-4.1`, `libappindicator-gtk3`, `librsvg2`).
 
