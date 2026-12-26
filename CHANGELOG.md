@@ -9,6 +9,7 @@ All notable changes, newest first. Format: [Keep a Changelog](https://keepachang
 - Linux: the app closed right after starting on systems without `libGLESv2`.
 - System VPN: connecting failed where SELinux is on (Fedora, Ultramarine). Nodes on the local network are not discovered there.
 - System VPN: installing it clears files that a node run without NetworkManager left in `/run`, which SELinux kept the VPN from using.
+- The background repeated when scrolling, with a lighter band across "Connected peers".
 
 ### Changed
 

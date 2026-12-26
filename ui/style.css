@@ -16,7 +16,7 @@
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-html, body { height: 100%; }
+html, body { min-height: 100%; } /* not height: the background would repeat below the first screen */
 body {
   font: 15px/1.45 "Inter", "Cantarell", system-ui, sans-serif;
   color: var(--text);

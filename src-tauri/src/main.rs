@@ -783,6 +783,12 @@ mod tests {
     }
 
     #[test]
+    fn system_vpn_is_on_by_default() {
+        assert!(Settings::default().system_vpn);
+        assert!(serde_json::from_str::<Settings>(r#"{"auto_peers":false}"#).unwrap().system_vpn); // older settings files
+    }
+
+    #[test]
     fn admin_reply_is_capped() {
         struct Endless;
         impl Read for Endless {
