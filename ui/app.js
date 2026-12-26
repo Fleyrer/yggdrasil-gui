@@ -197,6 +197,7 @@ $("open-settings").addEventListener("click", async () => {
   $("auto").checked = r.auto_peers;
   $("system-vpn").checked = r.system_vpn && r.nm;
   $("system-vpn").disabled = !r.nm;
+  $("system-vpn").closest("label").hidden = r.os === "windows"; // NetworkManager only
   $("system-vpn-note").textContent = r.nm
     ? "Lists Yggdrasil as a VPN in your network settings and connects without a password. Set up once with your password."
     : "Needs NetworkManager, which isn't available on this system";

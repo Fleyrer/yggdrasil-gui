@@ -1,0 +1,32 @@
+# Builds the Windows installer on a Windows machine and attaches it to a release.
+# Runs on every pushed v* tag, or by hand (Actions -> Windows -> Run workflow) for an existing release.
+name: Windows
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to attach the installer to, e.g. v0.1.0
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Test and build
+        shell: bash
+        run: ./build.sh
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag || github.ref_name }}" ./*-setup.exe --clobber

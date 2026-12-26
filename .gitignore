@@ -7,3 +7,4 @@ src-tauri/resources/
 # python/node caches
 __pycache__/
 node_modules/
+/*.exe

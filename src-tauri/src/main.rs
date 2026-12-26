@@ -1,11 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// the NetworkManager and pkexec code is Linux-only; Windows runs the node as a plain child process
+#![cfg_attr(windows, allow(dead_code))]
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -15,7 +19,12 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, Url, WindowEvent};
 
+#[cfg(unix)]
 const DEFAULT_ADMIN: &str = "unix:///run/yggdrasil-gui.sock";
+// Windows: a port of our own, so an installed Yggdrasil service (9001) can keep running.
+// shortcut: like the official Windows service, any local program may use this admin API; use a named pipe if that matters
+#[cfg(windows)]
+const DEFAULT_ADMIN: &str = "tcp://127.0.0.1:9101";
 const AUTO_PEERS: usize = 3;
 const DOWN: &str = "Yggdrasil is not running";
 
@@ -164,6 +173,11 @@ fn host(program: impl AsRef<std::ffi::OsStr>) -> Command {
             c.env_remove(k);
         }
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashing up for yggdrasil.exe
+    }
     c
 }
 
@@ -176,7 +190,7 @@ fn err(e: impl std::fmt::Display) -> String {
 fn paths(app: &AppHandle) -> Result<Paths, String> {
     let res = app.path().resource_dir().map_err(err)?;
     let p = Paths {
-        bin: res.join("yggdrasil"),
+        bin: res.join(format!("yggdrasil{}", std::env::consts::EXE_SUFFIX)),
         res,
         cfg: app.path().app_config_dir().map_err(err)?,
         data: app.path().app_data_dir().map_err(err)?,
@@ -190,6 +204,12 @@ fn paths(app: &AppHandle) -> Result<Paths, String> {
 }
 
 /// Write a file only the user can read (the config holds the node's private key).
+#[cfg(windows)]
+fn write_private(path: &Path, data: &str) -> Result<(), String> {
+    fs::write(path, data).map_err(err) // %APPDATA% is already private to the user
+}
+
+#[cfg(unix)]
 fn write_private(path: &Path, data: &str) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(err)?;
@@ -327,15 +347,19 @@ fn admin_call(endpoint: &str, request: &str, arguments: Value) -> Result<Value, 
     let msg = json!({ "request": request, "arguments": arguments, "keepalive": false }).to_string();
     let t = Some(Duration::from_secs(2));
     let down = || DOWN.to_string();
-    let buf = if let Some(path) = endpoint.strip_prefix("unix://") {
-        let s = UnixStream::connect(path).map_err(|_| down())?;
-        s.set_read_timeout(t).map_err(err)?;
-        exchange(s, &msg)
-    } else {
+    let buf = match endpoint.strip_prefix("unix://") {
+        #[cfg(unix)]
+        Some(path) => {
+            let s = UnixStream::connect(path).map_err(|_| down())?;
+            s.set_read_timeout(t).map_err(err)?;
+            exchange(s, &msg)
+        }
+        _ => {
         let addr = *Url::parse(endpoint).map_err(err)?.socket_addrs(|| None).map_err(err)?.first().ok_or_else(down)?;
         let s = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).map_err(|_| down())?;
         s.set_read_timeout(t).map_err(err)?;
         exchange(s, &msg)
+        }
     }
     .ok_or_else(down)?;
     let v: Value = serde_json::from_str(&buf).map_err(err)?;
@@ -382,7 +406,7 @@ async fn peer_action(app: AppHandle, daemon: State<'_, Mutex<Daemon>>, uri: Stri
 #[tauri::command]
 async fn get_config(app: AppHandle) -> Result<Value, String> {
     let (_, conf, s) = { let _g = conf_lock(); load(&app)? };
-    Ok(json!({ "config": conf, "auto_peers": s.auto_peers, "system_vpn": s.system_vpn, "nm": nm_available() }))
+    Ok(json!({ "config": conf, "auto_peers": s.auto_peers, "system_vpn": s.system_vpn, "nm": nm_available(), "os": std::env::consts::OS }))
 }
 
 #[tauri::command]
@@ -412,7 +436,8 @@ fn nmcli(args: &[&str]) -> Result<String, String> {
 
 /// NetworkManager runs, and the plugin's python3 + GObject are there.
 fn nm_available() -> bool {
-    nmcli(&["-t", "-f", "RUNNING", "general"]).is_ok_and(|s| s.trim() == "running")
+    cfg!(target_os = "linux")
+        && nmcli(&["-t", "-f", "RUNNING", "general"]).is_ok_and(|s| s.trim() == "running")
         && host("python3").args(["-c", "from gi.repository import Gio"]).output().is_ok_and(|o| o.status.success())
 }
 
@@ -522,8 +547,10 @@ async fn connect(app: AppHandle, daemon: State<'_, Mutex<Daemon>>) -> Result<(),
     } else {
         vec![]
     };
+    #[allow(unused_mut)]
     let mut admin = runtime(&mut conf, auto, tun);
     // root reads the key itself, with the user's permissions, into /run (see ROOT_SCRIPT)
+    #[cfg(unix)]
     let key = match conf["PrivateKeyPath"].as_str() {
         Some(k) if tun && !nm && !k.is_empty() => {
             let k = k.to_string();
@@ -532,6 +559,7 @@ async fn connect(app: AppHandle, daemon: State<'_, Mutex<Daemon>>) -> Result<(),
         }
         _ => String::new(),
     };
+    #[cfg(unix)]
     if !tun && admin == DEFAULT_ADMIN {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| p.data.clone());
         admin = format!("unix://{}", dir.join("yggdrasil-gui.sock").display()); // /run is root-only
@@ -558,6 +586,20 @@ async fn connect(app: AppHandle, daemon: State<'_, Mutex<Daemon>>) -> Result<(),
             .spawn()
             .map_err(|e| format!("nmcli: {e}"))?
     } else {
+        #[cfg(windows)]
+        {
+            // the whole app runs as administrator (see windows-app-manifest.xml), as Wintun requires
+            host(&p.bin)
+                .arg("-useconffile")
+                .arg(&run_conf)
+                .stdin(Stdio::null())
+                .stdout(log.try_clone().map_err(err)?)
+                .stderr(log)
+                .spawn()
+                .map_err(|e| format!("Could not start yggdrasil: {e}"))?
+        }
+        #[cfg(unix)]
+        {
         let uid = fs::metadata(&p.cfg).map_err(err)?.uid().to_string();
         let sock = admin.strip_prefix("unix://").unwrap_or("");
         // same arguments either way: `pkexec /bin/sh …` as root, or `env /bin/sh …` as the user
@@ -579,6 +621,7 @@ async fn connect(app: AppHandle, daemon: State<'_, Mutex<Daemon>>) -> Result<(),
             .stderr(log)
             .spawn()
             .map_err(|e| format!("Could not start yggdrasil (is pkexec installed?): {e}"))?
+        }
     };
     *daemon.lock().unwrap() = Daemon { child: Some(child), nm, error: None, admin };
     Ok(())
@@ -595,8 +638,10 @@ fn stop(daemon: &Mutex<Daemon>) {
     let child = daemon.lock().unwrap().child.take();
     if let Some(mut c) = child {
         drop(c.stdin.take()); // EOF tells the root script to stop yggdrasil
-        if daemon.lock().unwrap().nm {
-            let _ = c.kill(); // a pending `nmcli up`
+        // a pending `nmcli up`; on Windows yggdrasil itself.
+        // shortcut: on Windows a crash of the app leaves yggdrasil running; a job object would tie them together
+        if daemon.lock().unwrap().nm || cfg!(windows) {
+            let _ = c.kill();
         }
         let _ = c.wait();
     }
@@ -669,7 +714,8 @@ async fn status(app: AppHandle, daemon: State<'_, Mutex<Daemon>>) -> Result<Valu
         "running": running,
         "nm": nm || Path::new(NM_NAME).exists(),
         "error": error,
-        "socket": ep.strip_prefix("unix://").is_some_and(|s| Path::new(s).exists()),
+        // no password prompt to wait for when the endpoint is tcp (Windows, or a node running as the user)
+        "socket": ep.strip_prefix("unix://").is_none_or(|s| Path::new(s).exists()),
         "self": me,
         "peers": if running { admin(&ep, "getPeers") } else { None },
         "tun": if running { admin(&ep, "getTUN") } else { None },
@@ -742,6 +788,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn root_script_runs_only_the_shipped_binary() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = std::env::temp_dir().join(format!("ygg-gui-sum-{}", std::process::id()));
@@ -784,6 +831,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn write_private_is_never_readable_by_others() {
         let f = std::env::temp_dir().join(format!("ygg-gui-test-{}", std::process::id()));
         fs::write(&f, "old").unwrap();
@@ -795,6 +843,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn root_script_stops_node_when_app_closes() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = std::env::temp_dir().join(format!("ygg-gui-root-{}", std::process::id()));
@@ -821,6 +870,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn host_strips_appimage_env() {
         std::env::set_var("APPDIR", "/tmp/.mount_X");
         std::env::set_var("PYTHONHOME", "/tmp/.mount_X/usr/");

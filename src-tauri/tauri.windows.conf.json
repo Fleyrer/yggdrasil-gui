@@ -1,0 +1,25 @@
+{
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "resources/yggdrasil": null,
+      "../nm/nm-yggdrasil-service": null,
+      "../nm/nm-yggdrasil-service.name": null,
+      "../nm/nm-yggdrasil-service.conf": null,
+      "resources/yggdrasil.exe": "yggdrasil.exe",
+      "resources/wintun.dll": "wintun.dll"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      }
+    }
+  }
+}
