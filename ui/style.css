@@ -124,11 +124,10 @@ body[data-state="on"] h1 { color: var(--mint); }
   position: fixed; left: 0; right: 0; bottom: 0; height: 94%;
   border-radius: 24px 24px 0 0;
   background: linear-gradient(#11291b, #0b1c12); border-top: 1px solid var(--line);
-  box-shadow: 0 -20px 50px rgba(0,0,0,.5);
-  transform: translateY(105%); transition: transform .38s cubic-bezier(.2,.9,.3,1);
+  transform: translateY(105%); transition: transform .38s cubic-bezier(.2,.9,.3,1), box-shadow .38s;
   display: flex; flex-direction: column;
 }
-.sheet.open { transform: none; }
+.sheet.open { transform: none; box-shadow: 0 -20px 50px rgba(0,0,0,.5); } /* only when open: it showed at the window's bottom edge */
 body.sheet-open .sheet-backdrop { opacity: 1; pointer-events: auto; }
 .sheet-head {
   display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 10px;

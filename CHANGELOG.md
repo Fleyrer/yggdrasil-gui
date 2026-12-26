@@ -10,6 +10,7 @@ All notable changes, newest first. Format: [Keep a Changelog](https://keepachang
 - System VPN: connecting failed where SELinux is on (Fedora, Ultramarine). Nodes on the local network are not discovered there.
 - System VPN: installing it clears files that a node run without NetworkManager left in `/run`, which SELinux kept the VPN from using.
 - The background repeated when scrolling, with a lighter band across "Connected peers".
+- A shadow of the closed panels showed at the bottom edge of small windows.
 
 ### Changed
 
