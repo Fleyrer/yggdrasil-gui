@@ -4,6 +4,8 @@ All notable changes, newest first. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Fixed
 
 - Linux: the app closed right after starting on systems without `libGLESv2`.
@@ -21,5 +23,6 @@ All notable changes, newest first. Format: [Keep a Changelog](https://keepachang
 
 First release: Linux AppImage and Windows installer, with Yggdrasil 0.5.16.
 
-[Unreleased]: https://github.com/Fleyrer/yggdrasil-gui/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Fleyrer/yggdrasil-gui/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Fleyrer/yggdrasil-gui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Fleyrer/yggdrasil-gui/releases/tag/v0.1.0

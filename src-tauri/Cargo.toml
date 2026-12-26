@@ -1,6 +1,6 @@
 [package]
 name = "yggdrasil-gui"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "One-click desktop client for the Yggdrasil mesh network"
 license = "MIT"
