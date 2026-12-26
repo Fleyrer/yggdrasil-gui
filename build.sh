@@ -56,9 +56,9 @@ node --test --test-reporter=dot tests/config-form.test.js
 if [ "$OS" = windows ]; then
   echo "==> Building the Windows installer"
   (cd src-tauri && cargo tauri build) # targets from tauri.windows.conf.json
-  find src-tauri/target/release/bundle/nsis -name '*.exe' -exec cp -v {} . \;
+  find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -v {} . \;
 else
   echo "==> Building AppImage"
   (cd src-tauri && NO_STRIP=true cargo tauri build --bundles appimage)
-  find src-tauri/target/release/bundle/appimage -name '*.AppImage' -exec cp -v {} . \;
+  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -v {} . \;
 fi

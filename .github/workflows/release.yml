@@ -49,5 +49,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # GitHub turns spaces into dots in file names; rename first so --clobber replaces the old file
-          for f in ${{ matrix.file }}; do mv "$f" "${f// /.}"; done
+          for f in ${{ matrix.file }}; do [ "$f" = "${f// /.}" ] || mv "$f" "${f// /.}"; done
           gh release upload "${{ inputs.tag || github.ref_name }}" ${{ matrix.file }} --clobber
