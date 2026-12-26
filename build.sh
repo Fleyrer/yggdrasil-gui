@@ -61,4 +61,5 @@ else
   echo "==> Building AppImage"
   (cd src-tauri && NO_STRIP=true cargo tauri build --bundles appimage)
   find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -v {} . \;
+  echo "    Runs only on systems with $(getconf GNU_LIBC_VERSION) or newer. To share it, use the one built by CI (glibc 2.35)."
 fi

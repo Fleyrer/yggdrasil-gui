@@ -119,6 +119,8 @@ The script:
 3. runs all the tests (`node --test tests/config-form.test.js`, `python3 -I nm/test_plugin.py`, `cargo test`);
 4. builds `Yggdrasil GUI_0.1.0_amd64.AppImage` (on Windows: `Yggdrasil GUI_0.1.0_x64-setup.exe`).
 
+An AppImage only starts on systems with the same glibc as the build machine or a newer one. To share your build, make it on Ubuntu 22.04 or with the GitHub workflow.
+
 ### Project layout
 
 ```

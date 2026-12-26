@@ -731,6 +731,12 @@ fn last_log_line(app: &AppHandle) -> Option<String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
+    // WebKit's DMA-BUF renderer aborts the app where libGLESv2 is missing. The AppImage can't carry
+    // that library: it must match the system's graphics driver, or the window stays black.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
         .manage(Mutex::new(Daemon::default()))
         .setup(|app| Ok(tray(app)?))
         .on_window_event(|w, e| {
