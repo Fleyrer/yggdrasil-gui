@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 loader = importlib.machinery.SourceFileLoader("plugin", os.path.join(HERE, "nm-yggdrasil-service"))
@@ -75,6 +76,15 @@ class PluginSecurity(unittest.TestCase):
         os.remove(os.path.join(self.conf_dir, "yggdrasil.conf"))
         with self.assertRaises(FileNotFoundError):
             plugin.load_config(self.user)
+
+
+class Multicast(unittest.TestCase):
+    def test_dropped_only_when_the_system_denies_the_port(self):
+        for error, left in ((PermissionError(13, "denied"), []), (OSError(98, "in use"), ["x"]), (None, ["x"])):
+            conf = {"MulticastInterfaces": ["x"]}
+            with mock.patch.object(plugin.socket.socket, "bind", side_effect=error):
+                plugin.drop_blocked_multicast(conf)
+            self.assertEqual(conf["MulticastInterfaces"], left)
 
 
 class Gateway(unittest.TestCase):

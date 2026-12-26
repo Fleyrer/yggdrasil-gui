@@ -36,7 +36,7 @@ Yggdrasil is an encrypted IPv6 network where every computer gets its own permane
 
    Or right-click the file → Properties → "Allow executing as program", then double-click it.
 
-Requirements: a 64-bit Linux desktop with `pkexec` (polkit). For the system VPN you also need NetworkManager and `python3-gobject`, which most desktops ship by default.
+Requirements: a 64-bit Linux desktop with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later) and `pkexec` (polkit). For the system VPN you also need NetworkManager and `python3-gobject`, which most desktops ship by default. Where SELinux is on (Fedora, Ultramarine), the system VPN reaches public peers but does not discover nodes on your local network.
 
 ### Windows
 

@@ -69,7 +69,9 @@ exit $R
 const INSTALL_SCRIPT: &str = r#"
 set -e
 S=/run/yggdrasil-gui/stage
-mkdir -p /run/yggdrasil-gui; rm -rf "$S"; mkdir -m 700 "$S"
+# files left by a node run without NetworkManager carry an SELinux label its plugin may not touch
+rm -rf /run/yggdrasil-gui /run/yggdrasil-gui.sock
+mkdir -p /run/yggdrasil-gui; mkdir -m 700 "$S"
 for f in yggdrasil nm-yggdrasil-service nm-yggdrasil-service.name nm-yggdrasil-service.conf; do cp -- "$1/$f" "$S/$f"; done
 cd "$S"
 printf '%s\n' "$2" | sha256sum -c --status || { echo "the files to install do not match this app" >&2; exit 3; }
@@ -729,14 +731,14 @@ fn last_log_line(app: &AppHandle) -> Option<String> {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
     // WebKit's DMA-BUF renderer aborts the app where libGLESv2 is missing. The AppImage can't carry
     // that library: it must match the system's graphics driver, or the window stays black.
     #[cfg(target_os = "linux")]
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .manage(Mutex::new(Daemon::default()))
         .setup(|app| Ok(tray(app)?))
         .on_window_event(|w, e| {

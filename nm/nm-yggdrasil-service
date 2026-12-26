@@ -77,7 +77,6 @@ def read_owned(path, uid):
 
 def load_config(user):
     base = os.path.join(user.pw_dir, CONF_DIR)
-    # shortcut: root reads the user's file directly; on SELinux-enforcing systems this may be denied, then pass the config over D-Bus instead
     for name in ("run.conf", "yggdrasil.conf"):
         try:
             conf = json.loads(read_owned(os.path.join(base, name), user.pw_uid))
@@ -109,6 +108,20 @@ def admin(conf, request):
     if r.get("status") != "success":
         raise RuntimeError(r.get("error"))
     return r["response"]
+
+
+def drop_blocked_multicast(conf):
+    """SELinux (on by default in Fedora and its relatives) keeps NetworkManager's plugins off UDP 9001, and yggdrasil
+    crashes when it can't open it. Then run without it.
+    shortcut: nodes on the local network aren't discovered there; ship an SELinux policy module if that matters"""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+            s.bind(("::", 9001))
+    except PermissionError:
+        log("the system blocks UDP port 9001 (SELinux?): nodes on the local network won't be discovered")
+        conf["MulticastInterfaces"] = []
+    except OSError:
+        pass  # e.g. in use by another node: yggdrasil shares the port
 
 
 def gateway(conf):
@@ -178,6 +191,7 @@ class Plugin:
             raise RuntimeError("already connected")
         self.user = owner(settings)
         self.conf, key = load_config(self.user)
+        drop_blocked_multicast(self.conf)
         os.makedirs(RUN, mode=0o755, exist_ok=True)
         if key is not None:
             fd = os.open(self.conf["PrivateKeyPath"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
