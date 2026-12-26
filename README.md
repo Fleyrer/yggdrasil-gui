@@ -24,12 +24,12 @@ Yggdrasil is an encrypted IPv6 network where every computer gets its own permane
 
 ## Install
 
-1. Download `Yggdrasil GUI_x.y.z_amd64.AppImage` from the [Releases](../../releases) page.
+1. Download `Yggdrasil.GUI_x.y.z_amd64.AppImage` from the [Releases](../../releases) page.
 2. Make it executable and run it:
 
    ```sh
-   chmod +x "Yggdrasil GUI_"*.AppImage
-   ./"Yggdrasil GUI_"*.AppImage
+   chmod +x Yggdrasil*.AppImage
+   ./Yggdrasil*.AppImage
    ```
 
    Or right-click the file → Properties → "Allow executing as program", then double-click it.
