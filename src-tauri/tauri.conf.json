@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Yggdrasil GUI",
+  "mainBinaryName": "yggdrasil-gui",
+  "version": "0.1.0",
+  "identifier": "io.github.yggdrasil-gui",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Yggdrasil",
+        "width": 420,
+        "height": 760,
+        "minWidth": 380,
+        "minHeight": 640,
+        "center": true,
+        "backgroundColor": "#07130c"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "appimage"
+    ],
+    "category": "Utility",
+    "shortDescription": "Join the Yggdrasil mesh network in one click",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "resources/yggdrasil": "yggdrasil",
+      "resources/peers.txt": "peers.txt",
+      "../nm/nm-yggdrasil-service": "nm/nm-yggdrasil-service",
+      "../nm/nm-yggdrasil-service.name": "nm/nm-yggdrasil-service.name",
+      "../nm/nm-yggdrasil-service.conf": "nm/nm-yggdrasil-service.conf"
+    }
+  }
+}

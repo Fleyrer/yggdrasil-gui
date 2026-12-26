@@ -1,0 +1,9 @@
+# build output
+src-tauri/target/
+src-tauri/gen/
+*.AppImage
+# downloaded by build.sh (yggdrasil binary + peer list)
+src-tauri/resources/
+# python/node caches
+__pycache__/
+node_modules/

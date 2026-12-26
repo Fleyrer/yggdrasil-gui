@@ -1,0 +1,273 @@
+#!/usr/bin/python3 -I
+"""NetworkManager VPN plugin for Yggdrasil GUI.
+
+NetworkManager starts this as root when the "Yggdrasil" VPN connection is activated
+(from the app, GNOME/KDE network settings or nmcli). It runs yggdrasil with the config
+the GUI wrote for the connection's owner, then reports the TUN device and address so the
+mesh shows up as a regular VPN.
+"""
+import json
+import os
+import pwd
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+from gi.repository import Gio, GLib  # noqa: E402
+
+NAME = "org.freedesktop.NetworkManager.yggdrasil"
+PATH = "/org/freedesktop/NetworkManager/VPN/Plugin"
+IFACE = "org.freedesktop.NetworkManager.VPN.Plugin"
+BIN = os.path.join(os.path.dirname(os.path.realpath(__file__)), "yggdrasil")
+SOCK = "/run/yggdrasil-gui.sock"
+RUN = "/run/yggdrasil-gui"
+CONF_DIR = ".config/io.github.yggdrasil-gui"
+STARTING, STARTED, STOPPED = 3, 4, 6
+FAIL_CONNECT, FAIL_BAD_IP = 1, 2
+
+XML = f"""<node><interface name="{IFACE}">
+<method name="Connect"><arg type="a{{sa{{sv}}}}" direction="in"/></method>
+<method name="ConnectInteractive"><arg type="a{{sa{{sv}}}}" direction="in"/><arg type="a{{sv}}" direction="in"/></method>
+<method name="NeedSecrets"><arg type="a{{sa{{sv}}}}" direction="in"/><arg type="s" direction="out"/></method>
+<method name="Disconnect"/>
+<method name="SetConfig"><arg type="a{{sv}}" direction="in"/></method>
+<method name="SetIp4Config"><arg type="a{{sv}}" direction="in"/></method>
+<method name="SetIp6Config"><arg type="a{{sv}}" direction="in"/></method>
+<method name="SetFailure"><arg type="s" direction="in"/></method>
+<method name="NewSecrets"><arg type="a{{sa{{sv}}}}" direction="in"/></method>
+<signal name="StateChanged"><arg type="u"/></signal>
+<signal name="Config"><arg type="a{{sv}}"/></signal>
+<signal name="Ip4Config"><arg type="a{{sv}}"/></signal>
+<signal name="Ip6Config"><arg type="a{{sv}}"/></signal>
+<signal name="Failure"><arg type="u"/></signal>
+<signal name="SecretsRequired"><arg type="s"/><arg type="as"/></signal>
+<signal name="LoginBanner"><arg type="s"/></signal>
+<property name="State" type="u" access="read"/>
+</interface></node>"""
+
+
+def log(*a):
+    print("nm-yggdrasil:", *a, file=sys.stderr, flush=True)
+
+
+def owner(conn):
+    """The single user this connection belongs to (set by the GUI via connection.permissions)."""
+    perms = conn.get("connection", {}).get("permissions", [])
+    users = [p.split(":")[1] for p in perms if p.startswith("user:")]
+    if len(users) != 1:
+        raise ValueError("the Yggdrasil connection must belong to exactly one user")
+    return pwd.getpwnam(users[0])
+
+
+def read_owned(path, uid):
+    """Read a file only if it really is that user's own regular file (no symlink tricks)."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != uid or not stat.S_ISREG(st.st_mode):
+            raise PermissionError(f"{path} is not owned by the connection's user")
+        return os.read(fd, 1 << 20).decode()
+    finally:
+        os.close(fd)
+
+
+def load_config(user):
+    base = os.path.join(user.pw_dir, CONF_DIR)
+    # shortcut: root reads the user's file directly; on SELinux-enforcing systems this may be denied, then pass the config over D-Bus instead
+    for name in ("run.conf", "yggdrasil.conf"):
+        try:
+            conf = json.loads(read_owned(os.path.join(base, name), user.pw_uid))
+            break
+        except FileNotFoundError:
+            continue
+    else:
+        raise FileNotFoundError("open the Yggdrasil app once to create your node")
+    # root never takes its admin endpoint from the config: yggdrasil deletes the file at a unix path,
+    # and any local program can grab a tcp port first and answer with a fake interface
+    conf["AdminListen"] = "unix://" + SOCK
+    # root never opens the key path itself (it could be swapped for a link after this check): use these bytes
+    key = None
+    if conf.get("PrivateKeyPath"):
+        key = read_owned(conf["PrivateKeyPath"], user.pw_uid)
+        conf["PrivateKeyPath"] = os.path.join(RUN, "key.pem")
+    return conf, key
+
+
+def admin(conf, request):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(1)
+        s.connect(conf["AdminListen"][len("unix://"):])
+        s.sendall(json.dumps({"request": request, "keepalive": False}).encode())
+        buf = b""
+        while len(buf) < 1 << 20 and (chunk := s.recv(65536)):  # replies are a few KB
+            buf += chunk
+    r = json.loads(buf)
+    if r.get("status") != "success":
+        raise RuntimeError(r.get("error"))
+    return r["response"]
+
+
+def gateway(conf):
+    """NetworkManager insists on an external gateway. Use the first peer given as an IP (no DNS:
+    this runs in the loop that answers NetworkManager); any address works, nothing is routed through it."""
+    for uri in conf.get("Peers", []):
+        host = uri.split("://", 1)[-1].split("?")[0].split("/")[0].rsplit(":", 1)[0].strip("[]")
+        for fam, typ in ((socket.AF_INET, "u"), (socket.AF_INET6, "ay")):
+            try:
+                raw = socket.inet_pton(fam, host)
+            except OSError:
+                continue
+            return GLib.Variant("u", struct.unpack("=I", raw)[0]) if typ == "u" else GLib.Variant("ay", raw)
+    return GLib.Variant("u", struct.unpack("=I", socket.inet_aton("127.0.0.1"))[0])
+
+
+class Plugin:
+    def __init__(self, loop):
+        self.loop = loop
+        self.bus = None
+        self.state = STOPPED
+        self.proc = None
+        self.conf = None
+        self.user = None
+        self.stopping = False
+        self.tries = 0
+
+    def emit(self, signal, *values):
+        if self.bus:
+            self.bus.emit_signal(None, PATH, IFACE, signal, GLib.Variant.new_tuple(*values) if values else None)
+
+    def set_state(self, s):
+        self.state = s
+        self.emit("StateChanged", GLib.Variant("u", s))
+
+    def fail(self, reason, msg):
+        log(msg)
+        self.stopping = True
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+        self.emit("Failure", GLib.Variant("u", reason))
+        self.set_state(STOPPED)
+        GLib.timeout_add(500, self.loop.quit)
+
+    # D-Bus
+    def on_call(self, conn, sender, path, iface, method, params, inv):
+        try:
+            if method in ("Connect", "ConnectInteractive"):
+                self.connect(params.unpack()[0])
+                inv.return_value(None)
+            elif method == "NeedSecrets":
+                inv.return_value(GLib.Variant("(s)", ("",)))
+            elif method == "Disconnect":
+                self.disconnect()
+                inv.return_value(None)
+            else:
+                inv.return_value(None)
+        except Exception as e:  # report to NetworkManager instead of crashing
+            log(f"{method} failed: {e}")
+            inv.return_dbus_error("org.freedesktop.NetworkManager.VPN.Error.LaunchFailed", str(e))
+
+    def on_get(self, conn, sender, path, iface, prop):
+        return GLib.Variant("u", self.state)
+
+    def connect(self, settings):
+        if self.proc and self.proc.poll() is None:
+            raise RuntimeError("already connected")
+        self.user = owner(settings)
+        self.conf, key = load_config(self.user)
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        if key is not None:
+            fd = os.open(self.conf["PrivateKeyPath"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(key)
+        run_conf = os.path.join(RUN, "run.conf")
+        fd = os.open(run_conf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.conf, f)
+        # NetworkManager's service has no CAP_CHOWN, so nothing here may chown:
+        # the log is world-readable (no secrets in it), and yggdrasil runs with the user's group
+        # so the admin socket it creates (mode 0660) is reachable by the app
+        logf = os.path.join(RUN, "yggdrasil.log")
+        fd = os.open(logf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        with os.fdopen(fd, "w") as out:
+            self.proc = subprocess.Popen([BIN, "-useconffile", run_conf], stdout=out, stderr=out,
+                                         stdin=subprocess.DEVNULL, group=self.user.pw_gid)
+        self.stopping = False
+        self.tries = 0
+        self.set_state(STARTING)
+        GLib.timeout_add(200, self.wait_ready)
+        GLib.timeout_add_seconds(1, self.watch)
+
+    def wait_ready(self):
+        if self.stopping or self.proc.poll() is not None:
+            return False
+        self.tries += 1
+        try:
+            me = admin(self.conf, "getSelf")
+            tun = admin(self.conf, "getTUN")
+        except (OSError, ValueError, RuntimeError):
+            if self.tries > 100:
+                self.fail(FAIL_CONNECT, "yggdrasil did not start in time")
+                return False
+            return True
+        if not tun.get("enabled"):
+            self.fail(FAIL_BAD_IP, 'the VPN needs a TUN interface: set "Interface name" to auto')
+            return False
+        self.emit("Config", GLib.Variant("a{sv}", {
+            "tundev": GLib.Variant("s", tun["name"]),
+            "gateway": gateway(self.conf),
+            "has-ip4": GLib.Variant("b", False),
+            "has-ip6": GLib.Variant("b", True),
+            "mtu": GLib.Variant("u", int(tun.get("mtu") or 65535)),
+        }))
+        self.emit("Ip6Config", GLib.Variant("a{sv}", {
+            "address": GLib.Variant("ay", socket.inet_pton(socket.AF_INET6, me["address"])),
+            "prefix": GLib.Variant("u", 7),
+            "never-default": GLib.Variant("b", True),  # only the mesh (200::/7) goes through the tunnel
+        }))
+        self.set_state(STARTED)
+        log(f"up on {tun['name']} as {me['address']}")
+        return False
+
+    def watch(self):
+        """Poll rather than a GLib child watch: one reaper only (subprocess)."""
+        if self.stopping:
+            return False
+        if self.proc.poll() is None:
+            return True
+        self.fail(FAIL_CONNECT, f"yggdrasil exited ({self.proc.returncode})")
+        return False
+
+    def disconnect(self):
+        self.stopping = True
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.set_state(STOPPED)
+        GLib.timeout_add(500, self.loop.quit)
+
+
+def main():
+    loop = GLib.MainLoop()
+    plugin = Plugin(loop)
+    info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
+
+    def on_bus(conn, name):
+        plugin.bus = conn
+        conn.register_object(PATH, info, plugin.on_call, plugin.on_get, None)
+
+    Gio.bus_own_name(Gio.BusType.SYSTEM, NAME, Gio.BusNameOwnerFlags.NONE, on_bus, None, lambda *_: loop.quit())
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (plugin.disconnect(), False)[1])
+    loop.run()
+    if plugin.proc and plugin.proc.poll() is None:
+        plugin.proc.terminate()
+
+
+if __name__ == "__main__":
+    main()

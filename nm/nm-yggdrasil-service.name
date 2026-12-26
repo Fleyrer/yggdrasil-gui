@@ -1,0 +1,6 @@
+# Yggdrasil GUI VPN plugin, format 2
+[VPN Connection]
+name=yggdrasil
+service=org.freedesktop.NetworkManager.yggdrasil
+program=/usr/local/libexec/yggdrasil-gui/nm-yggdrasil-service
+supports-multiple-connections=false
